@@ -51,6 +51,9 @@
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
   .chip{border:1px solid #333;border-radius:999px;padding:8px 15px;font-size:14px;color:#ddd}
   .chip.on{background:var(--y);border-color:var(--y);color:#000;font-weight:600}
+  .hrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .hrow h4{margin:0}
+  .rst{font-size:11px;letter-spacing:2px;color:var(--y);border:1px solid #333;border-radius:999px;padding:6px 12px}
   h4{margin:4px 0 10px;font-size:11px;font-weight:500;letter-spacing:2px;color:var(--g)}
   .sl{margin-bottom:14px}
   .sl div{display:flex;justify-content:space-between;font-size:13px;color:#ccc}
@@ -118,7 +121,7 @@
     <div id="tabs"><button data-t="look" class="on">LOOK</button><button data-t="cam">CAMERA</button><button data-t="fmt">FORMAT</button><button class="x" id="sheetX">✕</button></div>
     <div class="pane on" id="p-look">
       <h4>PRESET</h4><div class="chips" id="presets"></div>
-      <h4>ADJUST</h4><div id="sliders"></div>
+      <div class="hrow"><h4>ADJUST</h4><button id="reset" class="rst">RESET</button></div><div id="sliders"></div>
     </div>
     <div class="pane" id="p-cam">
       <h4>ZOOM</h4>
@@ -162,7 +165,7 @@ const ASPECTS = ['9:16','3:4','4:3','16:9'];
 const QUALS = [{n:'Retro 480',v:480},{n:'Standard 720',v:720},{n:'HD 1080',v:1080}];
 const TIMERS = [{n:'Off',v:0},{n:'3 s',v:3},{n:'10 s',v:10}];
 
-let S = {preset:'ccd', p:{}, aspect:'9:16', q:720, timer:0, mode:'video', facing:'environment', deviceId:null};
+let S = {preset:'ccd', base:'ccd', p:{}, aspect:'9:16', q:720, timer:0, mode:'video', facing:'environment', deviceId:null};
 try { const o = JSON.parse(localStorage.getItem('digicam-s') || 'null'); if (o) S = Object.assign(S, o); } catch (e) {}
 if (!S.p || !KEYS.every(k => typeof S.p[k] === 'number')) { S.p = {}; KEYS.forEach((k,i) => S.p[k] = PRESETS.ccd.v[i]); S.preset = 'ccd'; }
 const save = () => { try { localStorage.setItem('digicam-s', JSON.stringify(S)); } catch (e) {} };
@@ -476,7 +479,7 @@ function chips(id, items, isOn, onPick) {
 }
 function renderSheet() {
   chips('presets', Object.keys(PRESETS).map(k => ({k, n: PRESETS[k].n})), it => S.preset === it.k, it => {
-    S.preset = it.k; KEYS.forEach((key, i) => S.p[key] = PRESETS[it.k].v[i]); renderSliders();
+    S.preset = it.k; S.base = it.k; KEYS.forEach((key, i) => S.p[key] = PRESETS[it.k].v[i]); renderSliders();
   });
   chips('timers', TIMERS, it => S.timer === it.v, it => S.timer = it.v);
   chips('aspects', ASPECTS.map(a => ({n: a, v: a})), it => S.aspect === it.v, it => { if (recording) return toast('Stop recording first'); S.aspect = it.v; resize(); });
@@ -492,6 +495,11 @@ function renderSliders() {
     el.appendChild(d);
   });
 }
+$('reset').onclick = () => {
+  const k = PRESETS[S.base] ? S.base : 'ccd';
+  S.preset = k; S.base = k; KEYS.forEach((key, i) => S.p[key] = PRESETS[k].v[i]);
+  save(); renderSheet(); renderSliders(); toast('Reset to ' + PRESETS[k].n);
+};
 $('zoom').oninput = e => setZoom(+e.target.value);
 $('btnSet').onclick = () => { $('sheet').classList.toggle('open'); if ($('sheet').classList.contains('open')) refreshDevices(); };
 $('sheetX').onclick = () => $('sheet').classList.remove('open');
