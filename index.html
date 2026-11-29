@@ -70,6 +70,14 @@
   #viewer.open{display:flex}
   #vmedia{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
   #vmedia video,#vmedia img{max-width:100%;max-height:100%}
+
+  .pl{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+  .pl video{max-width:100%;max-height:100%;background:#000}
+  .pp{position:absolute;width:72px;height:72px;border-radius:50%;border:2px solid var(--y);color:var(--y);display:grid;place-items:center;background:rgba(0,0,0,.4)}
+  .pp svg{width:30px;height:30px;fill:currentColor;stroke:none;margin-left:3px}
+  .pb{position:absolute;left:14px;right:14px;bottom:10px;display:flex;align-items:center;gap:12px;font-size:12px;color:#ccc;font-variant-numeric:tabular-nums;background:rgba(0,0,0,.45);padding:10px 14px;border-radius:999px}
+  .pb input{flex:1;-webkit-appearance:none;appearance:none;height:3px;border-radius:3px;margin:0;background:linear-gradient(to right,var(--y) var(--p,0%),#444 var(--p,0%))}
+  .pb input::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--y);border:0}
   #vbar{display:flex;justify-content:space-around;padding:14px 0 calc(16px + env(safe-area-inset-bottom))}
   #vbar button{font-size:13px;letter-spacing:2px;color:#fff;padding:10px 14px}
   #vbar button:first-child{color:var(--y)}
@@ -356,17 +364,33 @@ async function toGallery(blob, name, kind) {
       const r = new FileReader(); r.onloadend = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob);
     });
     const f = await P.Filesystem.writeFile({path: name, data: b64, directory: 'CACHE'});
-    if (kind === 'photo') await P.Media.savePhoto({path: f.uri}); else await P.Media.saveVideo({path: f.uri});
-    return 'gallery';
+    let album = null;
+    try {
+      const nm = 'Digicam';
+      let list = (await P.Media.getAlbums()).albums || [];
+      let a = list.find(x => x.name === nm);
+      if (!a) { await P.Media.createAlbum({name: nm}); list = (await P.Media.getAlbums()).albums || []; a = list.find(x => x.name === nm); }
+      album = a && a.identifier;
+    } catch (e) {}
+    const tries = [];
+    if (album) tries.push({path: f.uri, albumIdentifier: album});
+    tries.push({path: f.uri});
+    tries.push({path: f.uri.replace('file://', '')});
+    let last = null;
+    for (const o of tries) {
+      try { if (kind === 'photo') await P.Media.savePhoto(o); else await P.Media.saveVideo(o); return 'gallery'; }
+      catch (e) { last = e; }
+    }
+    throw last || new Error('unknown');
   }
   download(blob, name); return 'downloads';
 }
-async function finish(blob, kind, name) {
-  try { await dbPut({kind, name, type: blob.type, blob, ts: Date.now()}); } catch (e) {}
+async function finish(blob, kind, name, dur) {
+  try { await dbPut({kind, name, type: blob.type, blob, ts: Date.now(), dur: dur || 0}); } catch (e) {}
   try {
     const where = await toGallery(blob, name, kind);
     toast(where === 'gallery' ? 'Saved to your gallery' : 'Saved to Downloads');
-  } catch (e) { toast('Gallery save failed — kept in Library'); }
+  } catch (e) { toast('Gallery save failed: ' + ((e && (e.message || e.errorMessage)) || JSON.stringify(e)) + ' (kept in Library)'); }
 }
 
 /* ---------- capture ---------- */
@@ -383,7 +407,7 @@ function startRec() {
   rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   rec.onstop = () => {
     const type = (rec.mimeType || 'video/webm').split(';')[0];
-    finish(new Blob(chunks, {type}), 'video', 'digicam-' + Date.now() + '.' + (type.includes('mp4') ? 'mp4' : 'webm'));
+    finish(new Blob(chunks, {type}), 'video', 'digicam-' + Date.now() + '.' + (type.includes('mp4') ? 'mp4' : 'webm'), (performance.now() - recT0) / 1000);
   };
   rec.start(500);
   recording = true; recT0 = performance.now(); app.classList.add('recording');
@@ -491,9 +515,24 @@ async function openLib() {
     d.onclick = () => showItem(it, u); g.appendChild(d);
   });
 }
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function showItem(it, u) {
   cur = it; const m = $('vmedia');
-  m.innerHTML = it.kind === 'photo' ? '<img src="' + u + '">' : '<video src="' + u + '" controls autoplay playsinline></video>';
+  if (it.kind === 'photo') { m.innerHTML = '<img src="' + u + '">'; }
+  else {
+    m.innerHTML = '<div class="pl"><video src="' + u + '" playsinline></video><button class="pp"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button><div class="pb"><span class="tt">0:00</span><input type="range" min="0" max="1000" value="0"><span class="td">0:00</span></div></div>';
+    const v = m.querySelector('video'), pp = m.querySelector('.pp'), sc = m.querySelector('input'), tt = m.querySelector('.tt'), td = m.querySelector('.td');
+    const D = () => (isFinite(v.duration) && v.duration > 0) ? v.duration : (it.dur || 0);
+    const upd = () => { const d = D(); tt.textContent = fmt(v.currentTime); td.textContent = fmt(d); const p = d ? Math.min(1000, v.currentTime / d * 1000) : 0; sc.value = p; sc.style.setProperty('--p', (p / 10) + '%'); };
+    v.onloadedmetadata = upd; v.ontimeupdate = upd;
+    v.onplay = () => pp.style.display = 'none';
+    v.onpause = () => pp.style.display = 'grid';
+    v.onended = () => { pp.style.display = 'grid'; v.currentTime = 0; upd(); };
+    const toggle = () => v.paused ? v.play() : v.pause();
+    v.onclick = toggle; pp.onclick = toggle;
+    sc.oninput = () => { const d = D(); if (d) v.currentTime = sc.value / 1000 * d; };
+    upd(); v.play().catch(() => {});
+  }
   $('viewer').classList.add('open');
 }
 $('btnLib').onclick = openLib;
@@ -502,7 +541,7 @@ $('vBack').onclick = () => { $('viewer').classList.remove('open'); $('vmedia').i
 $('vSave').onclick = async () => {
   if (!cur) return;
   try { const w = await toGallery(cur.blob, cur.name, cur.kind); toast(w === 'gallery' ? 'Saved to your gallery' : 'Saved to Downloads'); }
-  catch (e) { toast('Save failed'); }
+  catch (e) { toast('Save failed: ' + ((e && (e.message || e.errorMessage)) || JSON.stringify(e))); }
 };
 $('vDel').onclick = async () => {
   if (!cur) return;
