@@ -28,7 +28,7 @@ jobs:
       - name: Create Android project
         run: |
           npx cap add android
-          sed -i '0,/<application/s#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          sed -i '0,/<application/s#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application#' android/app/src/main/AndroidManifest.xml
           npx cap sync android
       - name: App icon, splash and bar colors
         run: |
@@ -59,6 +59,42 @@ jobs:
           </shape>
           EOF
           sed -i 's|<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">|&\n        <item name="android:statusBarColor">#000000</item>\n        <item name="android:navigationBarColor">#000000</item>|' $RES/values/styles.xml || true
+      - name: Request highest refresh rate (120 Hz)
+        run: |
+          MAIN=$(find android/app/src/main/java -name MainActivity.java | head -n1)
+          PKG=$(grep -m1 '^package' "$MAIN" | sed 's/package \(.*\);/\1/')
+          cat > "$MAIN" <<EOF
+          package ${PKG};
+
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.Display;
+          import android.view.WindowManager;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                  Display d = getWindowManager().getDefaultDisplay();
+                  Display.Mode cur = d.getMode();
+                  Display.Mode best = cur;
+                  for (Display.Mode m : d.getSupportedModes()) {
+                    if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) {
+                      best = m;
+                    }
+                  }
+                  WindowManager.LayoutParams lp = getWindow().getAttributes();
+                  lp.preferredDisplayModeId = best.getModeId();
+                  getWindow().setAttributes(lp);
+                }
+              } catch (Exception e) {}
+            }
+          }
+          EOF
+          cat "$MAIN" | head -5
       - name: Build debug APK
         run: |
           cd android
