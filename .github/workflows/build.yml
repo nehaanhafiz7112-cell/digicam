@@ -18,13 +18,47 @@ jobs:
       - name: Install and prepare web files
         run: |
           npm install
-          mkdir -p www
+          mkdir -p www/fonts
           cp index.html www/index.html
+          cp node_modules/@fontsource/outfit/files/outfit-latin-200-normal.woff2 www/fonts/ || true
+          cp node_modules/@fontsource/outfit/files/outfit-latin-300-normal.woff2 www/fonts/ || true
+          cp node_modules/@fontsource/outfit/files/outfit-latin-400-normal.woff2 www/fonts/ || true
+          cp node_modules/@fontsource/outfit/files/outfit-latin-500-normal.woff2 www/fonts/ || true
+          ls www/fonts
       - name: Create Android project
         run: |
           npx cap add android
           sed -i '0,/<application/s#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application#' android/app/src/main/AndroidManifest.xml
           npx cap sync android
+      - name: App icon, splash and bar colors
+        run: |
+          RES=android/app/src/main/res
+          mkdir -p $RES/drawable $RES/mipmap-anydpi-v26
+          cat > $RES/drawable/dc_fg.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineJoin="round" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M34,42 h8 l3,-5 h18 l3,5 h8 a4,4 0 0 1 4,4 v22 a4,4 0 0 1 -4,4 h-40 a4,4 0 0 1 -4,-4 v-22 a4,4 0 0 1 4,-4 z"/>
+            <path android:strokeColor="#FFD400" android:strokeWidth="3.2" android:fillColor="#00000000" android:pathData="M54,57 m-9,0 a9,9 0 1 0 18,0 a9,9 0 1 0 -18,0"/>
+            <path android:fillColor="#FFD400" android:pathData="M69,47 m-1.8,0 a1.8,1.8 0 1 0 3.6,0 a1.8,1.8 0 1 0 -3.6,0"/>
+          </vector>
+          EOF
+          for f in ic_launcher ic_launcher_round; do
+          cat > $RES/mipmap-anydpi-v26/$f.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@android:color/black"/>
+            <foreground android:drawable="@drawable/dc_fg"/>
+            <monochrome android:drawable="@drawable/dc_fg"/>
+          </adaptive-icon>
+          EOF
+          done
+          find $RES -name 'splash.png' -delete
+          cat > $RES/drawable/splash.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+            <solid android:color="#000000"/>
+          </shape>
+          EOF
+          sed -i 's|<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">|&\n        <item name="android:statusBarColor">#000000</item>\n        <item name="android:navigationBarColor">#000000</item>|' $RES/values/styles.xml || true
       - name: Build debug APK
         run: |
           cd android
